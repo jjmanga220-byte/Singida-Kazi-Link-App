@@ -129,9 +129,15 @@ class Inbox(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun send(other: String, text: String) {
+    fun send(other: String, text: String, type: String = "text", path: String = "", duration: Long = 0) {
+        if (type != "text" && (BuildConfig.CLOUD_NAME.isBlank() || BuildConfig.UPLOAD_PRESET.isBlank())) {
+            error = "Configure Cloudinary before sending attachments."
+            java.io.File(path).delete()
+            return
+        }
         val id = cloud.collection("chats").document().id
-        val message = MessageEntity(id, chatId(me, other), me, text, System.currentTimeMillis(), "queued")
+        val message = MessageEntity(id, chatId(me, other), me, text, System.currentTimeMillis(), "queued",
+            type = type, url = path, duration = duration)
         viewModelScope.launch {
             store.save(message)
             schedule(message)

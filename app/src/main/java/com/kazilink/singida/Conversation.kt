@@ -57,7 +57,7 @@ fun Conversation(inbox: Inbox, other: String) {
                             else MaterialTheme.colorScheme.surfaceVariant) {
                         Column(Modifier.padding(12.dp)) {
                             if (message.deleted) Text("message deleted") else {
-                                Text(message.body)
+                                Content(message)
                                 if (message.edited) Text("edited", style = MaterialTheme.typography.labelSmall)
                                 if (mine && message.status in listOf("sent", "delivered", "read")) Row {
                                     if (message.type == "text") TextButton(onClick = {
@@ -79,6 +79,7 @@ fun Conversation(inbox: Inbox, other: String) {
                 }
             }
         }
+        if (editing == null) Attachments(inbox, other)
         if (editing != null) TextButton(onClick = { editing = null; draft = "" }) { Text("Cancel edit") }
         Row(verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(draft, { draft = it.take(2000); inbox.typing(chat, draft.isNotBlank()) }, Modifier.weight(1f),

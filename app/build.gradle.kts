@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.google.devtools.ksp") version "2.3.16"
     id("com.google.gms.google-services") version "4.4.4" apply false
@@ -7,6 +9,10 @@ plugins {
 
 if (file("google-services.json").exists()) apply(plugin = "com.google.gms.google-services")
 
+val localConfig = Properties().apply {
+    rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
+}
+
 android {
     namespace = "com.kazilink.singida"
     compileSdk {
@@ -15,6 +21,11 @@ android {
 
     defaultConfig {
         applicationId = "com.kazilink.singida"
+        for (key in listOf("CLOUD_NAME", "UPLOAD_PRESET", "NOTIFY_URL")) {
+            val value = localConfig.getProperty(key, "")
+            require(value.none { it == '"' || it == '\\' || it.isISOControl() })
+            buildConfigField("String", key, "\"$value\"")
+        }
         minSdk = 26
         targetSdk = 37
         versionCode = 1
@@ -41,6 +52,7 @@ android {
 }
 
 dependencies {
+    implementation("io.coil-kt:coil-compose:2.7.0")
     implementation(platform("com.google.firebase:firebase-bom:34.7.0"))
     implementation("com.google.firebase:firebase-auth")
     implementation("com.google.firebase:firebase-firestore")

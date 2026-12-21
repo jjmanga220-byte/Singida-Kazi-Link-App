@@ -72,9 +72,14 @@ class SendWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         return try {
             val fields = mutableMapOf<String, Any>("senderId" to me, "type" to message.type,
                 "createdAt" to FieldValue.serverTimestamp(), "status" to "sent", "deleted" to false)
+            if (message.type != "text") {
+                fields["mediaUrl"] = upload(java.io.File(message.url), message.type == "voice")
+                if (message.type == "voice") fields["durationMs"] = message.duration
+            } else {
             val key = withTimeoutOrNull(10000) { chatKey(applicationContext, store, me, other) }
                 ?: return Result.retry()
             fields.putAll(Crypto.seal(key, message.body.toByteArray(), "${message.chat}/${message.id}/$me"))
+            }
             db.runTransaction { tx ->
                 if (!tx.get(ref).exists()) {
                     tx.set(ref, fields)
@@ -84,6 +89,7 @@ class SendWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                 }
                 true
             }.await()
+            if (message.url.startsWith("/")) java.io.File(message.url).delete()
             Result.success()
         } catch (e: FirebaseFirestoreException) {
             if (e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED && runAttemptCount >= 2) {
