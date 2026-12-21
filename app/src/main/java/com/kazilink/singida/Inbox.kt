@@ -8,7 +8,7 @@ import androidx.compose.foundation.lazy.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -75,6 +75,7 @@ class Inbox(app: Application) : AndroidViewModel(app) {
     private var typingChat: String? = null
 
     fun typing(chat: String, active: Boolean) {
+        if (active && typingChat == null && typingJob?.isActive == true) return
         typingJob?.cancel()
         if (!active) {
             typingChat?.let { cloud.collection("chats").document(it).update("typing.$me", false) }
@@ -158,10 +159,12 @@ class Inbox(app: Application) : AndroidViewModel(app) {
 }
 
 @Composable
-fun Home(id: String, logout: () -> Unit, inbox: Inbox = viewModel(key = remember(id) { id + java.util.UUID.randomUUID() })) {
+fun Home(id: String, logout: () -> Unit, inbox: Inbox = viewModel(key = rememberSaveable(id) { id + java.util.UUID.randomUUID() })) {
+    var foreground by remember { mutableStateOf(false) }
     LifecycleStartEffect(id) {
+        foreground = true
         inbox.presence(true)
-        onStopOrDispose { inbox.presence(false) }
+        onStopOrDispose { foreground = false; inbox.presence(false) }
     }
     val chats by inbox.chats.collectAsState(emptyList())
     Notifications(inbox, chats)
@@ -174,8 +177,8 @@ fun Home(id: String, logout: () -> Unit, inbox: Inbox = viewModel(key = remember
         TextButton(onClick = { inbox.peer = null }) { Text("‹  Back") }
         val user = people.find { it.uid == other }
         val current = chats.find { it.peer == other }
-        LaunchedEffect(current?.unread) {
-            if (current != null && current.unread > 0)
+        LaunchedEffect(foreground, other, current?.unread) {
+            if (foreground && current != null && current.unread > 0)
                 inbox.cloud.collection("chats").document(current.id).update("unread.$id", 0)
         }
         val presence = when {
@@ -185,7 +188,7 @@ fun Home(id: String, logout: () -> Unit, inbox: Inbox = viewModel(key = remember
             else -> ""
         }
         Text(user?.name.orEmpty() + "  " + presence)
-        Conversation(inbox, other)
+        key(other) { Conversation(inbox, other) }
         return
     }
     Row {
@@ -208,7 +211,12 @@ fun Home(id: String, logout: () -> Unit, inbox: Inbox = viewModel(key = remember
         }
     } else if (page == "Profile") {
         people.find { it.uid == id }?.let { Text(it.name); Text(it.email) }
-        Button(onClick = { inbox.cloud.collection("users").document(id).update("fcmToken", FieldValue.delete()); inbox.presence(false); inbox.disconnect(); logout() }) { Text("Log out") }
+        Button(onClick = {
+            inbox.cloud.collection("users").document(id).update("fcmToken", FieldValue.delete())
+            inbox.presence(false)
+            inbox.disconnect()
+            logout()
+        }) { Text("Log out") }
     } else {
         var query by remember { mutableStateOf("") }
         OutlinedTextField(query, { query = it }, label = { Text("Find people") })
