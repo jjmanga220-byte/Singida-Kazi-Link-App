@@ -15,7 +15,8 @@ fun timeLabel(ms: Long): String = DateFormat.getTimeInstance(DateFormat.SHORT).f
 @Composable
 fun Conversation(inbox: Inbox, other: String) {
     val chat = chatId(inbox.me, other)
-    val messages by remember(chat) { inbox.store.messages(chat) }.collectAsState(emptyList())
+    var query by remember(chat) { mutableStateOf("") }
+    val messages by remember(chat, query) { inbox.store.messages(chat, query) }.collectAsState(emptyList())
     var draft by remember(chat) { mutableStateOf("") }
     var editing by remember(chat) { mutableStateOf<MessageEntity?>(null) }
     var deleting by remember(chat) { mutableStateOf<MessageEntity?>(null) }
@@ -44,6 +45,8 @@ fun Conversation(inbox: Inbox, other: String) {
         }.collect { inbox.read(chat, it) }
     }
     Column {
+        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true,
+            placeholder = { Text("Search this chat") })
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, reverseLayout = true) {
             items(messages, key = { it.id }) { message ->
                 val mine = message.sender == inbox.me

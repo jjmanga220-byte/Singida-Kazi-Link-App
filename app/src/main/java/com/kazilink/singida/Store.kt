@@ -21,8 +21,8 @@ data class MessageEntity(@PrimaryKey val id: String, val chat: String, val sende
 @Dao
 interface Store {
     @Upsert suspend fun save(message: MessageEntity)
-    @Query("SELECT * FROM MessageEntity WHERE chat=:chat ORDER BY time DESC, id DESC")
-    fun messages(chat: String): Flow<List<MessageEntity>>
+    @Query("SELECT * FROM MessageEntity WHERE chat=:chat AND (:query='' OR (deleted=0 AND instr(lower(body),lower(:query))>0)) ORDER BY time DESC, id DESC")
+    fun messages(chat: String, query: String = ""): Flow<List<MessageEntity>>
     @Query("SELECT * FROM MessageEntity WHERE id=:id")
     suspend fun message(id: String): MessageEntity?
     @Query("SELECT * FROM UserEntity WHERE uid=:id")
