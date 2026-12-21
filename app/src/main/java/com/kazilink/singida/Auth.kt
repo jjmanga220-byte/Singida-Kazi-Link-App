@@ -85,7 +85,7 @@ class AccountModel : ViewModel() {
 fun Session(model: AccountModel = viewModel()) {
     val id = model.uid
     if (id != null) {
-        Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(16.dp)) { Home(id, model::logout) }
+        Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) { Home(id, model::logout) }
         return
     }
     var register by rememberSaveable { mutableStateOf(false) }

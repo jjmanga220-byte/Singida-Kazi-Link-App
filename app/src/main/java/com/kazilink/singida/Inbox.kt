@@ -2,9 +2,8 @@ package com.kazilink.singida
 
 import android.app.Application
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.clickable
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -24,6 +23,12 @@ class Inbox(app: Application) : AndroidViewModel(app) {
     val store = Local.open(app, me)
     val users = store.users()
     val chats = store.chats()
+    val previews = store.previews()
+
+    fun updateRole(role: String) {
+        cloud.collection("users").document(me).update("accountType", role)
+            .addOnFailureListener { error = "Could not save account type." }
+    }
     val cloud = FirebaseFirestore.getInstance()
     val listeners = mutableListOf<ListenerRegistration>()
     var error by mutableStateOf("")
@@ -169,7 +174,6 @@ fun Home(id: String, logout: () -> Unit, inbox: Inbox = viewModel(key = remember
     val chats by inbox.chats.collectAsState(emptyList())
     Notifications(inbox, chats)
     val people by inbox.users.collectAsState(emptyList())
-    var page by remember { mutableStateOf("Chats") }
     val other = inbox.peer
     if (inbox.error.isNotEmpty()) TextButton(onClick = { inbox.error = "" }) { Text(inbox.error) }
     if (other != null) {
@@ -188,43 +192,13 @@ fun Home(id: String, logout: () -> Unit, inbox: Inbox = viewModel(key = remember
             else -> ""
         }
         Text(user?.name.orEmpty() + "  " + presence)
-        key(other) { Conversation(inbox, other) }
+        Column(Modifier.padding(horizontal = 16.dp)) { key(other) { Conversation(inbox, other) } }
         return
     }
-    Row {
-        listOf("Chats", "People", "Profile").forEach {
-            TextButton(onClick = { page = it }) { Text(it) }
-        }
-    }
-    if (page == "Chats") {
-        if (chats.isEmpty()) Text("Choose someone in People to start a chat.")
-        LazyColumn {
-            items(chats, key = { it.id }) { chat ->
-                val person = people.find { it.uid == chat.peer }
-                ListItem(headlineContent = { Text(person?.name ?: "Chat") },
-                    supportingContent = { Text(if (chat.typing) "typing…" else chat.type) },
-                    trailingContent = {
-                        if (chat.time > 0) Text(timeLabel(chat.time))
-                        if (chat.unread > 0) Badge { Text(chat.unread.toString()) }
-                    }, modifier = Modifier.clickable { inbox.open(chat.peer) })
-            }
-        }
-    } else if (page == "Profile") {
-        people.find { it.uid == id }?.let { Text(it.name); Text(it.email) }
-        Button(onClick = {
-            inbox.cloud.collection("users").document(id).update("fcmToken", FieldValue.delete())
-            inbox.presence(false)
-            inbox.disconnect()
-            logout()
-        }) { Text("Log out") }
-    } else {
-        var query by remember { mutableStateOf("") }
-        OutlinedTextField(query, { query = it }, label = { Text("Find people") })
-        LazyColumn {
-            items(people.filter { it.uid != id && it.name.contains(query, true) }, key = { it.uid }) {
-                ListItem(headlineContent = { Text(it.name) }, supportingContent = { Text(it.email) },
-                    modifier = Modifier.clickable { inbox.open(it.uid) })
-            }
-        }
+    Directory(inbox, people) {
+        inbox.cloud.collection("users").document(id).update("fcmToken", FieldValue.delete())
+        inbox.presence(false)
+        inbox.disconnect()
+        logout()
     }
 }

@@ -19,8 +19,23 @@ data class MessageEntity(@PrimaryKey val id: String, val chat: String, val sende
     val deleted: Boolean = false, val type: String = "text", val url: String = "",
     val duration: Long = 0)
 
+data class ChatPreview(@Embedded val chat: ChatEntity, val preview: String, val latest: Long)
+
 @Dao
 interface Store {
+    @Query("""
+        SELECT c.*, COALESCE(m.time, c.time) AS latest,
+            CASE WHEN m.deleted THEN 'message deleted'
+                 WHEN m.type = 'image' THEN 'Photo'
+                 WHEN m.type = 'voice' THEN 'Voice message'
+                 ELSE COALESCE(m.body, '') END AS preview
+        FROM ChatEntity c LEFT JOIN MessageEntity m ON m.id = (
+            SELECT id FROM MessageEntity WHERE chat = c.id ORDER BY time DESC, id DESC LIMIT 1
+        )
+        ORDER BY latest DESC, c.id
+    """)
+    fun previews(): Flow<List<ChatPreview>>
+
     @Query("UPDATE MessageEntity SET status='sent', url=:url WHERE id=:id AND status='queued'")
     suspend fun confirm(id: String, url: String)
     @Upsert suspend fun save(message: MessageEntity)

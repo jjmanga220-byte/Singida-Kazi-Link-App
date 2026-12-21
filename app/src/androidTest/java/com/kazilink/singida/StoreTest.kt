@@ -25,6 +25,11 @@ class StoreTest {
             store.save(ChatEntity("a_b", "b", 1, 0, false, "text"))
             store.save(ChatEntity("a_c", "c", 2, 1, false, "voice"))
             assertEquals("c", store.chats().first().first().peer)
+            assertEquals("message deleted", store.previews().first().first().preview)
+            store.save(first.copy(time = 3, body = "Updated"))
+            assertEquals("Updated", store.previews().first().first().preview)
+            store.save(first.copy(time = 4, type = "voice"))
+            assertEquals("Voice message", store.previews().first().first().preview)
         } finally { db.close() }
     }
 
