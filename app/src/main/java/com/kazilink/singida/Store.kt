@@ -20,6 +20,8 @@ data class MessageEntity(@PrimaryKey val id: String, val chat: String, val sende
 
 @Dao
 interface Store {
+    @Query("UPDATE MessageEntity SET status='sent', url=:url WHERE id=:id AND status='queued'")
+    suspend fun confirm(id: String, url: String)
     @Upsert suspend fun save(message: MessageEntity)
     @Query("SELECT * FROM MessageEntity WHERE chat=:chat AND (:query='' OR (deleted=0 AND instr(lower(body),lower(:query))>0)) ORDER BY time DESC, id DESC")
     fun messages(chat: String, query: String = ""): Flow<List<MessageEntity>>

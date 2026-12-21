@@ -65,7 +65,9 @@ class SendWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         if (FirebaseAuth.getInstance().uid != me) return Result.failure()
         val store = Local.open(applicationContext, me)
         val message = store.message(requireNotNull(inputData.getString("id"))) ?: return Result.success()
-        val other = message.chat.removePrefix(me + "_").removeSuffix("_" + me)
+        if (message.status != "queued" || message.sender != me) return Result.success()
+        val other = if (message.chat.startsWith(me + "_")) message.chat.removePrefix(me + "_")
+            else message.chat.removeSuffix("_" + me)
         val db = FirebaseFirestore.getInstance()
         val chat = db.collection("chats").document(message.chat)
         val ref = chat.collection("messages").document(message.id)
@@ -76,21 +78,20 @@ class SendWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                 fields["mediaUrl"] = upload(java.io.File(message.url), message.type == "voice")
                 if (message.type == "voice") fields["durationMs"] = message.duration
             } else {
-            val key = withTimeoutOrNull(10000) { chatKey(applicationContext, store, me, other) }
-                ?: return Result.retry()
-            fields.putAll(Crypto.seal(key, message.body.toByteArray(), "${message.chat}/${message.id}/$me"))
+                val key = withTimeoutOrNull(10000) { chatKey(applicationContext, store, me, other) }
+                    ?: return Result.retry()
+                fields.putAll(Crypto.seal(key, message.body.toByteArray(), "${message.chat}/${message.id}/$me"))
             }
             val created = db.runTransaction { tx ->
                 if (tx.get(ref).exists()) return@runTransaction false
-                run {
-                    tx.set(ref, fields)
-                    tx.update(chat, mapOf("lastMessageTime" to FieldValue.serverTimestamp(),
-                        "lastMessageType" to message.type, "lastSenderId" to me,
-                        "unread.$other" to FieldValue.increment(1)))
-                }
+                tx.set(ref, fields)
+                tx.update(chat, mapOf("lastMessageTime" to FieldValue.serverTimestamp(),
+                    "lastMessageType" to message.type, "lastSenderId" to me,
+                    "unread.$other" to FieldValue.increment(1)))
                 true
             }.await()
             if (created) NotifyWorker.queue(applicationContext, message, other)
+            store.confirm(message.id, fields["mediaUrl"] as? String ?: "")
             if (message.url.startsWith("/")) java.io.File(message.url).delete()
             Result.success()
         } catch (e: FirebaseFirestoreException) {
@@ -98,7 +99,11 @@ class SendWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                 store.save(message.copy(status = "failed"))
                 Result.failure()
             } else Result.retry()
-        } catch (_: java.io.IOException) { Result.retry() }
+        } catch (_: java.io.IOException) {
+            if (runAttemptCount < 5) return Result.retry()
+            store.save(message.copy(status = "failed"))
+            Result.failure()
+        }
         catch (_: java.security.GeneralSecurityException) {
             store.save(message.copy(status = "failed"))
             Result.failure()
