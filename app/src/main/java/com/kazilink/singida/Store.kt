@@ -6,7 +6,8 @@ import kotlinx.coroutines.flow.Flow
 
 @Entity
 data class UserEntity(@PrimaryKey val uid: String, val name: String, val email: String,
-    val publicKey: String, val online: Boolean, val lastSeen: Long)
+    val publicKey: String, val online: Boolean, val lastSeen: Long,
+    @ColumnInfo(defaultValue = "''") val accountType: String = "")
 
 @Entity
 data class ChatEntity(@PrimaryKey val id: String, val peer: String,
@@ -40,13 +41,16 @@ interface Store {
     fun chats(): Flow<List<ChatEntity>>
 }
 
-@Database(entities = [UserEntity::class, ChatEntity::class, MessageEntity::class], version = 1, exportSchema = false)
+@Database(entities = [UserEntity::class, ChatEntity::class, MessageEntity::class], version = 2, exportSchema = false)
 abstract class Local : RoomDatabase() {
     abstract fun store(): Store
     companion object {
         private val instances = mutableMapOf<String, Local>()
         @Synchronized fun open(context: Context, uid: String) = instances.getOrPut(uid) {
-            Room.databaseBuilder(context.applicationContext, Local::class.java, "history-$uid").build()
+            Room.databaseBuilder(context.applicationContext, Local::class.java, "history-$uid")
+                .addMigrations(androidx.room.migration.Migration(1, 2) { db ->
+                    db.execSQL("ALTER TABLE UserEntity ADD COLUMN accountType TEXT NOT NULL DEFAULT ''")
+                }).build()
         }.store()
     }
 }

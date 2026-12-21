@@ -65,7 +65,7 @@ class Inbox(app: Application) : AndroidViewModel(app) {
                     val doc = change.document
                     store.save(UserEntity(doc.id, doc.getString("name").orEmpty(),
                         doc.getString("email").orEmpty(), doc.getString("publicKey").orEmpty(),
-                        doc.getBoolean("online") == true, doc.getTimestamp("lastSeen")?.toDate()?.time ?: 0))
+                        doc.getBoolean("online") == true, doc.getTimestamp("lastSeen")?.toDate()?.time ?: 0, doc.getString("accountType").orEmpty()))
                 }
             }
         }

@@ -25,6 +25,9 @@ const base = {participants:{arrayValue:{values:[str('a'),str('b')]}},
   typing:map({a:bool(false)}),unread:map({a:num(0)})}
 const profile = {name:str('John'),email:str('john@example.test'),online:bool(false)}
 await write('a','users/a',profile)
+await write('a','users/a',{...profile,accountType:str('Admin')},null,false)
+await write('a','users/a',{...profile,accountType:str('Worker')})
+await write('a','users/a',{...profile,accountType:str('Employer')})
 await write('b','users/a',profile,null,false)
 await write('a',chat,base)
 await write('c',chat,base,null,false)
