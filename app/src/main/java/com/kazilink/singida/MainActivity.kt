@@ -23,7 +23,7 @@ class MainActivity : ComponentActivity() {
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("Kazi Link Singida", style = MaterialTheme.typography.headlineSmall)
-                        if (configured) Text("Welcome")
+                        if (configured) Session()
                         else Text("Add app/google-services.json and rebuild to connect.")
                     }
                 }
