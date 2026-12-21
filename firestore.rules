@@ -1,0 +1,87 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signed() { return request.auth != null; }
+    function me() { return request.auth.uid; }
+    function member(data) { return signed() && me() in data.participants; }
+
+    match /users/{uid} {
+      allow read: if signed();
+      allow create, update: if signed() && me() == uid
+        && request.resource.data.keys().hasOnly(['name','email','photoUrl','online','publicKey','lastSeen','fcmToken'])
+        && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 80
+        && request.resource.data.email is string && request.resource.data.online is bool
+        && request.resource.data.get('publicKey', '') is string
+        && request.resource.data.get('publicKey', '').size() <= 200
+        && request.resource.data.get('lastSeen', request.time) is timestamp
+        && request.resource.data.get('fcmToken', '') is string;
+    }
+
+    match /chats/{chatId} {
+      function validChat(d) {
+        let p = d.participants;
+        let peer = p[0] == me() ? p[1] : p[0];
+        return member(d) && p is list && p.size() == 2 && p[0] < p[1]
+          && chatId == p[0] + '_' + p[1]
+          && d.keys().hasOnly(['participants','typing','unread','lastMessageTime','lastMessageType','lastSenderId'])
+          && d.typing.keys().hasOnly(p) && d.unread.keys().hasOnly(p)
+          && d.typing.get(me(), false) is bool && d.typing.get(peer, false) is bool
+          && d.unread.get(me(), 0) is int && d.unread.get(peer, 0) is int;
+      }
+      function validUpdate(old, d) {
+        let p = old.participants;
+        let peer = p[0] == me() ? p[1] : p[0];
+        let changes = d.diff(old).affectedKeys();
+        return d.participants == p && d.typing.diff(old.typing).affectedKeys().hasOnly([me()])
+          && (d.unread.get(me(), 0) == old.unread.get(me(), 0) || d.unread.get(me(), 0) == 0)
+          && ((changes.hasOnly(['typing','unread']) && d.unread.get(peer, 0) == old.unread.get(peer, 0))
+            || (d.lastSenderId == me() && d.lastMessageTime == request.time
+              && d.lastMessageType in ['text','image','voice']
+              && d.unread.get(peer, 0) == old.unread.get(peer, 0) + 1));
+      }
+      allow read: if member(resource.data);
+      allow create: if validChat(request.resource.data)
+        && request.resource.data.keys().hasOnly(['participants','typing','unread'])
+        && request.resource.data.unread.keys().hasOnly([me()]) && request.resource.data.unread[me()] == 0
+        && request.resource.data.typing.keys().hasOnly([me()]) && request.resource.data.typing[me()] == false;
+      allow update: if member(resource.data) && validChat(request.resource.data)
+        && validUpdate(resource.data, request.resource.data);
+
+      match /messages/{messageId} {
+        function participant() {
+          return member(get(/databases/$(database)/documents/chats/$(chatId)).data);
+        }
+        function text(d) {
+          return d.type == 'text' && d.cipherText is string
+            && d.cipherText.size() >= 24 && d.cipherText.size() <= 8024
+            && d.iv is string && d.iv.matches('[A-Za-z0-9+/]{16}')
+            && !d.keys().hasAny(['mediaUrl','durationMs']);
+        }
+        function media(d) {
+          return d.type in ['image','voice'] && d.mediaUrl is string
+            && d.mediaUrl.matches('https://res[.]cloudinary[.]com/.+') && d.mediaUrl.size() <= 2048
+            && !d.keys().hasAny(['cipherText','iv'])
+            && ((d.type == 'image' && !('durationMs' in d)) ||
+                (d.type == 'voice' && d.durationMs is int && d.durationMs > 0 && d.durationMs <= 120000));
+        }
+        function createMessage(d) {
+          return d.keys().hasOnly(['senderId','type','cipherText','iv','mediaUrl','durationMs','createdAt','deleted','status'])
+            && d.senderId == me() && d.createdAt == request.time && d.deleted == false
+            && d.status == 'sent' && (text(d) || media(d));
+        }
+        function change(old, d) {
+          let fields = d.diff(old).affectedKeys();
+          return (old.senderId == me() && !old.deleted &&
+            ((fields.hasOnly(['cipherText','iv','editedAt']) && d.editedAt == request.time && text(d) && d.iv != old.iv)
+            || (fields.hasOnly(['deleted','cipherText','iv','mediaUrl']) && d.deleted == true
+              && !d.keys().hasAny(['cipherText','iv','mediaUrl']))))
+            || (old.senderId != me() && fields.hasOnly(['status'])
+              && ((old.status == 'sent' && d.status == 'delivered') || d.status == 'read'));
+        }
+        allow read: if participant();
+        allow create: if participant() && createMessage(request.resource.data);
+        allow update: if participant() && change(resource.data, request.resource.data);
+      }
+    }
+  }
+}
