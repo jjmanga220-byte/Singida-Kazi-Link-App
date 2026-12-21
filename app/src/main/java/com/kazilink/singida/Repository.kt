@@ -18,6 +18,7 @@ class Repository(private val store: Store, private val me: String,
                     if (doc.metadata.hasPendingWrites()) return@forEach
                     val sender = doc.getString("senderId") ?: return@forEach
                     val status = doc.getString("status") ?: return@forEach
+                    if (sender != me && status == "sent") doc.reference.update("status", "delivered")
                     val body = doc.getString("text").orEmpty()
                     store.save(MessageEntity(doc.id, chat.id, sender, body,
                         doc.getTimestamp("createdAt")?.toDate()?.time ?: 0, status,

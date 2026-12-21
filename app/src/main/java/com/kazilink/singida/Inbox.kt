@@ -14,7 +14,8 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.*
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.*
+import androidx.lifecycle.compose.LifecycleStartEffect
 
 fun chatId(a: String, b: String) = listOf(a, b).sorted().joinToString("_")
 
@@ -63,6 +64,41 @@ class Inbox(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private var typingJob: Job? = null
+    private var typingChat: String? = null
+
+    fun typing(chat: String, active: Boolean) {
+        typingJob?.cancel()
+        if (!active) {
+            typingChat?.let { cloud.collection("chats").document(it).update("typing.$me", false) }
+            typingChat = null
+            return
+        }
+        typingJob = viewModelScope.launch {
+            if (typingChat == null) {
+                delay(200)
+                typingChat = chat
+                cloud.collection("chats").document(chat).update("typing.$me", true)
+            }
+            delay(3000)
+            typing(chat, false)
+        }
+    }
+
+    fun presence(online: Boolean) {
+        val values = mutableMapOf<String, Any>("online" to online)
+        if (!online) {
+            values["lastSeen"] = FieldValue.serverTimestamp()
+            typing("", false)
+        }
+        cloud.collection("users").document(me).update(values)
+    }
+
+    fun read(chat: String, ids: List<String>) {
+        val ref = cloud.collection("chats").document(chat)
+        ids.forEach { ref.collection("messages").document(it).update("status", "read") }
+    }
+
     private fun schedule(message: MessageEntity) {
         SendWorker.enqueue(getApplication(), me, message.id)
     }
@@ -80,34 +116,66 @@ class Inbox(app: Application) : AndroidViewModel(app) {
         peer = other
         val members = listOf(me, other).sorted()
         val ref = cloud.collection("chats").document(chatId(me, other))
-        ref.set(mapOf("participants" to members), SetOptions.merge())
+        ref.set(mapOf("participants" to members, "typing" to mapOf(me to false),
+            "unread" to mapOf(me to 0)), SetOptions.merge())
             .addOnFailureListener { error = "Unable to open chat." }
     }
 
-    override fun onCleared() { listeners.forEach { it.remove() } }
+    override fun onCleared() = disconnect()
+    fun disconnect() { listeners.forEach { it.remove() } }
 }
 
 @Composable
 fun Home(id: String, logout: () -> Unit, inbox: Inbox = viewModel(key = id)) {
+    LifecycleStartEffect(id) {
+        inbox.presence(true)
+        onStopOrDispose { inbox.presence(false) }
+    }
+    val chats by inbox.chats.collectAsState(emptyList())
     val people by inbox.users.collectAsState(emptyList())
-    var page by remember { mutableStateOf("People") }
+    var page by remember { mutableStateOf("Chats") }
     val other = inbox.peer
     if (inbox.error.isNotEmpty()) TextButton(onClick = { inbox.error = "" }) { Text(inbox.error) }
     if (other != null) {
         BackHandler { inbox.peer = null }
         TextButton(onClick = { inbox.peer = null }) { Text("‹  Back") }
-        Text(people.find { it.uid == other }?.name.orEmpty())
+        val user = people.find { it.uid == other }
+        val current = chats.find { it.peer == other }
+        LaunchedEffect(current?.unread) {
+            if (current != null && current.unread > 0)
+                inbox.cloud.collection("chats").document(current.id).update("unread.$id", 0)
+        }
+        val presence = when {
+            current?.typing == true -> "typing…"
+            user?.online == true -> "online"
+            user != null && user.lastSeen > 0 -> "last seen " + java.text.DateFormat.getDateTimeInstance().format(java.util.Date(user.lastSeen))
+            else -> ""
+        }
+        Text(user?.name.orEmpty() + "  " + presence)
         Conversation(inbox, other)
         return
     }
     Row {
-        listOf("People", "Profile").forEach {
+        listOf("Chats", "People", "Profile").forEach {
             TextButton(onClick = { page = it }) { Text(it) }
         }
     }
-    if (page == "Profile") {
+    if (page == "Chats") {
+        if (chats.isEmpty()) Text("Choose someone in People to start a chat.")
+        LazyColumn {
+            items(chats, key = { it.id }) { chat ->
+                val person = people.find { it.uid == chat.peer }
+                ListItem(headlineContent = { Text(person?.name ?: "Chat") },
+                    supportingContent = { Text(if (chat.typing) "typing…" else chat.type) },
+                    trailingContent = {
+                        if (chat.time > 0) Text(timeLabel(chat.time))
+                        if (chat.unread > 0) Badge { Text(chat.unread.toString()) }
+                    }, modifier = Modifier.clickable { inbox.open(chat.peer) })
+            }
+        }
+    } else if (page == "Profile") {
         people.find { it.uid == id }?.let { Text(it.name); Text(it.email) }
-        Button(onClick = logout) { Text("Log out") }
+        Button(onClick = { inbox.presence(false); inbox.disconnect(); logout() }) { Text("Log out") }
     } else {
         var query by remember { mutableStateOf("") }
         OutlinedTextField(query, { query = it }, label = { Text("Find people") })
