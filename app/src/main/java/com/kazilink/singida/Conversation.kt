@@ -17,6 +17,17 @@ fun Conversation(inbox: Inbox, other: String) {
     val chat = chatId(inbox.me, other)
     val messages by remember(chat) { inbox.store.messages(chat) }.collectAsState(emptyList())
     var draft by remember(chat) { mutableStateOf("") }
+    var editing by remember(chat) { mutableStateOf<MessageEntity?>(null) }
+    var deleting by remember(chat) { mutableStateOf<MessageEntity?>(null) }
+    deleting?.let { item ->
+        AlertDialog(onDismissRequest = { deleting = null }, title = { Text("Delete message?") },
+            confirmButton = { TextButton(onClick = {
+                inbox.change(item, other, null)
+                deleting = null
+                if (editing?.id == item.id) { editing = null; draft = "" }
+            }) { Text("Delete") } },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } })
+    }
     val list = rememberLazyListState()
     LaunchedEffect(messages.firstOrNull()?.id) {
         if (list.firstVisibleItemIndex <= 1) list.scrollToItem(0)
@@ -42,7 +53,17 @@ fun Conversation(inbox: Inbox, other: String) {
                         color = if (mine) MaterialTheme.colorScheme.primaryContainer
                             else MaterialTheme.colorScheme.surfaceVariant) {
                         Column(Modifier.padding(12.dp)) {
-                            Text(message.body)
+                            if (message.deleted) Text("message deleted") else {
+                                Text(message.body)
+                                if (message.edited) Text("edited", style = MaterialTheme.typography.labelSmall)
+                                if (mine && message.status in listOf("sent", "delivered", "read")) Row {
+                                    if (message.type == "text") TextButton(onClick = {
+                                        editing = message
+                                        draft = message.body
+                                    }) { Text("Edit") }
+                                    TextButton(onClick = { deleting = message }) { Text("Delete") }
+                                }
+                            }
                             Text(timeLabel(message.time) + " " + if (!mine) "" else when (message.status) {
                                 "sent" -> "✓"
                                 "delivered" -> "✓✓"
@@ -55,14 +76,16 @@ fun Conversation(inbox: Inbox, other: String) {
                 }
             }
         }
+        if (editing != null) TextButton(onClick = { editing = null; draft = "" }) { Text("Cancel edit") }
         Row(verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(draft, { draft = it.take(2000); inbox.typing(chat, draft.isNotBlank()) }, Modifier.weight(1f),
                 placeholder = { Text("Message") }, maxLines = 4)
             Button(enabled = draft.isNotBlank(), onClick = {
-                inbox.send(other, draft.trim())
+                editing?.let { inbox.change(it, other, draft.trim()) } ?: inbox.send(other, draft.trim())
+                editing = null
                 inbox.typing(chat, false)
                 draft = ""
-            }) { Text("Send") }
+            }) { Text(if (editing == null) "Send" else "Save") }
         }
     }
 }

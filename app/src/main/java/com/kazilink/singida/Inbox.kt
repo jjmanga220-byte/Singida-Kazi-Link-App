@@ -110,6 +110,25 @@ class Inbox(app: Application) : AndroidViewModel(app) {
         SendWorker.enqueue(getApplication(), me, message.id)
     }
 
+    fun change(message: MessageEntity, other: String, replacement: String?) {
+        if (message.sender != me || message.deleted) return
+        val ref = cloud.collection("chats").document(message.chat).collection("messages").document(message.id)
+        viewModelScope.launch {
+            try {
+                val fields = mutableMapOf<String, Any>()
+                if (replacement == null) {
+                    fields["deleted"] = true
+                    for (field in listOf("cipherText", "iv", "mediaUrl")) fields[field] = FieldValue.delete()
+                } else {
+                    val key = withTimeout(10000) { chatKey(getApplication(), store, me, other) }
+                    fields.putAll(Crypto.seal(key, replacement.toByteArray(), "${message.chat}/${message.id}/$me"))
+                    fields["editedAt"] = FieldValue.serverTimestamp()
+                }
+                ref.update(fields).addOnFailureListener { error = "Message update failed." }
+            } catch (_: Exception) { error = "Cannot update message." }
+        }
+    }
+
     fun send(other: String, text: String) {
         val id = cloud.collection("chats").document().id
         val message = MessageEntity(id, chatId(me, other), me, text, System.currentTimeMillis(), "queued")
