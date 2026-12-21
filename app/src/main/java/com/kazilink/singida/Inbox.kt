@@ -164,6 +164,7 @@ fun Home(id: String, logout: () -> Unit, inbox: Inbox = viewModel(key = remember
         onStopOrDispose { inbox.presence(false) }
     }
     val chats by inbox.chats.collectAsState(emptyList())
+    Notifications(inbox, chats)
     val people by inbox.users.collectAsState(emptyList())
     var page by remember { mutableStateOf("Chats") }
     val other = inbox.peer
@@ -207,7 +208,7 @@ fun Home(id: String, logout: () -> Unit, inbox: Inbox = viewModel(key = remember
         }
     } else if (page == "Profile") {
         people.find { it.uid == id }?.let { Text(it.name); Text(it.email) }
-        Button(onClick = { inbox.presence(false); inbox.disconnect(); logout() }) { Text("Log out") }
+        Button(onClick = { inbox.cloud.collection("users").document(id).update("fcmToken", FieldValue.delete()); inbox.presence(false); inbox.disconnect(); logout() }) { Text("Log out") }
     } else {
         var query by remember { mutableStateOf("") }
         OutlinedTextField(query, { query = it }, label = { Text("Find people") })

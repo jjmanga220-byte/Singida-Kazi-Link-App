@@ -13,8 +13,15 @@ import com.google.firebase.FirebaseApp
 import com.kazilink.singida.ui.theme.KaziLinkSingidaTheme
 
 class MainActivity : ComponentActivity() {
+    var target by mutableStateOf<Pair<String?, String?>?>(null)
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        target = intent.getStringExtra("chatId") to intent.getStringExtra("receiverId")
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        target = intent.getStringExtra("chatId") to intent.getStringExtra("receiverId")
         val configured = FirebaseApp.getApps(this).isNotEmpty()
         setContent {
             KaziLinkSingidaTheme {

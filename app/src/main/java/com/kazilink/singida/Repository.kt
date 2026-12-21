@@ -80,8 +80,9 @@ class SendWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                 ?: return Result.retry()
             fields.putAll(Crypto.seal(key, message.body.toByteArray(), "${message.chat}/${message.id}/$me"))
             }
-            db.runTransaction { tx ->
-                if (!tx.get(ref).exists()) {
+            val created = db.runTransaction { tx ->
+                if (tx.get(ref).exists()) return@runTransaction false
+                run {
                     tx.set(ref, fields)
                     tx.update(chat, mapOf("lastMessageTime" to FieldValue.serverTimestamp(),
                         "lastMessageType" to message.type, "lastSenderId" to me,
@@ -89,6 +90,7 @@ class SendWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                 }
                 true
             }.await()
+            if (created) NotifyWorker.queue(applicationContext, message, other)
             if (message.url.startsWith("/")) java.io.File(message.url).delete()
             Result.success()
         } catch (e: FirebaseFirestoreException) {
