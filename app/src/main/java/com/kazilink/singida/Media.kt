@@ -89,12 +89,14 @@ fun Attachments(inbox: Inbox, other: String) {
         TextButton(onClick = {
             picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
         }) { Text("Photo") }
+        Record(inbox, other)
     }
 }
 
 @Composable
 fun Content(message: MessageEntity) {
     when (message.type) {
+        "voice" -> Voice(message)
         "image" -> AsyncImage(if (message.url.startsWith("/")) File(message.url) else message.url,
             "Shared image", Modifier.size(200.dp))
         else -> Text(message.body)
