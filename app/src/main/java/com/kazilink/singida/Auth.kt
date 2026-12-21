@@ -58,8 +58,7 @@ class AccountModel : ViewModel() {
 fun Session(model: AccountModel = viewModel()) {
     val id = model.uid
     if (id != null) {
-        Text("Profile")
-        Button(onClick = model::logout) { Text("Log out") }
+        Home(id, model::logout)
         return
     }
     var register by remember { mutableStateOf(false) }
