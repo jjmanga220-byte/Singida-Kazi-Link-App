@@ -28,7 +28,28 @@ class Inbox(app: Application) : AndroidViewModel(app) {
     var error by mutableStateOf("")
     var peer by mutableStateOf<String?>(null)
 
+    private val watching = mutableSetOf<String>()
+    private val repo = Repository(store, me, viewModelScope) { error = it }
+
     init {
+        listeners += cloud.collection("chats").whereArrayContains("participants", me)
+            .addSnapshotListener { snapshot, failure ->
+                if (failure != null) error = "Unable to sync chats."
+                snapshot?.documentChanges?.forEach { change ->
+                    val doc = change.document
+                    val other = (doc.get("participants") as? List<*>)?.firstOrNull { it != me } as? String
+                        ?: return@forEach
+                    if (watching.add(doc.id)) listeners += repo.watch(doc.reference, other)
+                    viewModelScope.launch {
+                        store.save(ChatEntity(doc.id, other,
+                            doc.getTimestamp("lastMessageTime")?.toDate()?.time ?: 0,
+                            doc.getLong("unread.$me") ?: 0, doc.getBoolean("typing.$other") == true,
+                            doc.getString("lastMessageType").orEmpty()))
+                    }
+                }
+            }
+        viewModelScope.launch { store.queued().forEach { schedule(it) } }
+
         listeners += cloud.collection("users").addSnapshotListener { snapshot, failure ->
             if (failure != null) error = "Unable to sync users."
             viewModelScope.launch {
@@ -39,6 +60,19 @@ class Inbox(app: Application) : AndroidViewModel(app) {
                         doc.getBoolean("online") == true, doc.getTimestamp("lastSeen")?.toDate()?.time ?: 0))
                 }
             }
+        }
+    }
+
+    private fun schedule(message: MessageEntity) {
+        SendWorker.enqueue(getApplication(), me, message.id)
+    }
+
+    fun send(other: String, text: String) {
+        val id = cloud.collection("chats").document().id
+        val message = MessageEntity(id, chatId(me, other), me, text, System.currentTimeMillis(), "queued")
+        viewModelScope.launch {
+            store.save(message)
+            schedule(message)
         }
     }
 
@@ -63,6 +97,7 @@ fun Home(id: String, logout: () -> Unit, inbox: Inbox = viewModel(key = id)) {
         BackHandler { inbox.peer = null }
         TextButton(onClick = { inbox.peer = null }) { Text("‹  Back") }
         Text(people.find { it.uid == other }?.name.orEmpty())
+        Conversation(inbox, other)
         return
     }
     Row {

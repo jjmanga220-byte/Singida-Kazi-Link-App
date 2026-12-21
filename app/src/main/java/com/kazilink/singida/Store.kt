@@ -12,8 +12,24 @@ data class UserEntity(@PrimaryKey val uid: String, val name: String, val email: 
 data class ChatEntity(@PrimaryKey val id: String, val peer: String,
     val time: Long, val unread: Long, val typing: Boolean, val type: String)
 
+@Entity(indices = [Index("chat")])
+data class MessageEntity(@PrimaryKey val id: String, val chat: String, val sender: String,
+    val body: String, val time: Long, val status: String, val edited: Boolean = false,
+    val deleted: Boolean = false, val type: String = "text", val url: String = "",
+    val duration: Long = 0)
+
 @Dao
 interface Store {
+    @Upsert suspend fun save(message: MessageEntity)
+    @Query("SELECT * FROM MessageEntity WHERE chat=:chat ORDER BY time DESC, id DESC")
+    fun messages(chat: String): Flow<List<MessageEntity>>
+    @Query("SELECT * FROM MessageEntity WHERE id=:id")
+    suspend fun message(id: String): MessageEntity?
+    @Query("SELECT * FROM UserEntity WHERE uid=:id")
+    suspend fun user(id: String): UserEntity?
+    @Query("SELECT * FROM MessageEntity WHERE status='queued'")
+    suspend fun queued(): List<MessageEntity>
+
     @Upsert suspend fun save(user: UserEntity)
     @Upsert suspend fun save(chat: ChatEntity)
     @Query("SELECT * FROM UserEntity ORDER BY name COLLATE NOCASE")
@@ -22,13 +38,13 @@ interface Store {
     fun chats(): Flow<List<ChatEntity>>
 }
 
-@Database(entities = [UserEntity::class, ChatEntity::class], version = 1, exportSchema = false)
+@Database(entities = [UserEntity::class, ChatEntity::class, MessageEntity::class], version = 1, exportSchema = false)
 abstract class Local : RoomDatabase() {
     abstract fun store(): Store
     companion object {
         private val instances = mutableMapOf<String, Local>()
         @Synchronized fun open(context: Context, uid: String) = instances.getOrPut(uid) {
-            Room.databaseBuilder(context.applicationContext, Local::class.java, "inbox-$uid").build()
+            Room.databaseBuilder(context.applicationContext, Local::class.java, "history-$uid").build()
         }.store()
     }
 }
