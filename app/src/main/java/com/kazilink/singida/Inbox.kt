@@ -30,9 +30,16 @@ class Inbox(app: Application) : AndroidViewModel(app) {
     var peer by mutableStateOf<String?>(null)
 
     private val watching = mutableSetOf<String>()
-    private val repo = Repository(store, me, viewModelScope) { error = it }
+    private val repo = Repository(app, store, me, viewModelScope) { error = it }
 
     init {
+        viewModelScope.launch {
+            try {
+                val publicKey = withContext(Dispatchers.IO) { Crypto.encode(Identity.get(app, me).public.encoded) }
+                cloud.collection("users").document(me).update("publicKey", publicKey)
+                    .addOnFailureListener { error = "Could not publish encryption key." }
+            } catch (_: Exception) { error = "Encryption key unavailable." }
+        }
         listeners += cloud.collection("chats").whereArrayContains("participants", me)
             .addSnapshotListener { snapshot, failure ->
                 if (failure != null) error = "Unable to sync chats."
@@ -126,7 +133,7 @@ class Inbox(app: Application) : AndroidViewModel(app) {
 }
 
 @Composable
-fun Home(id: String, logout: () -> Unit, inbox: Inbox = viewModel(key = id)) {
+fun Home(id: String, logout: () -> Unit, inbox: Inbox = viewModel(key = remember(id) { id + java.util.UUID.randomUUID() })) {
     LifecycleStartEffect(id) {
         inbox.presence(true)
         onStopOrDispose { inbox.presence(false) }

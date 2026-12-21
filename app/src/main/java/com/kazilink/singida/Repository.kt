@@ -7,26 +7,46 @@ import com.google.firebase.firestore.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.tasks.await
 
-class Repository(private val store: Store, private val me: String,
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+suspend fun chatKey(context: Context, store: Store, me: String, other: String) =
+    withContext(Dispatchers.IO) {
+        val peer = store.users().first { rows -> rows.any { it.uid == other && it.publicKey.isNotBlank() } }
+            .first { it.uid == other }
+        Crypto.derive(Identity.get(context, me), peer.publicKey, chatId(me, other))
+    }
+
+class Repository(private val context: Context, private val store: Store, private val me: String,
     private val scope: CoroutineScope, private val error: (String) -> Unit) {
+    private val locks = mutableMapOf<String, Mutex>()
     fun watch(chat: DocumentReference, other: String) =
         chat.collection("messages").addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, failure ->
             if (failure != null) error("Unable to sync messages.")
-            scope.launch {
+            val lock = locks.getOrPut(chat.id) { Mutex() }
+            scope.launch { lock.withLock {
                 snapshot?.getDocumentChanges(MetadataChanges.INCLUDE)?.forEach { change ->
                     val doc = change.document
                     if (doc.metadata.hasPendingWrites()) return@forEach
                     val sender = doc.getString("senderId") ?: return@forEach
                     val status = doc.getString("status") ?: return@forEach
                     if (sender != me && status == "sent") doc.reference.update("status", "delivered")
-                    val body = doc.getString("text").orEmpty()
+                    val body = if (doc.getBoolean("deleted") == true || doc.getString("type") != "text") ""
+                    else try {
+                        val key = withTimeout(10000) { chatKey(context, store, me, other) }
+                        withContext(Dispatchers.Default) {
+                            Crypto.unseal(key, doc.getString("cipherText")!!, doc.getString("iv")!!,
+                                "${chat.id}/${doc.id}/$sender").decodeToString()
+                        }
+                    } catch (_: Exception) { "Unable to decrypt message" }
                     store.save(MessageEntity(doc.id, chat.id, sender, body,
                         doc.getTimestamp("createdAt")?.toDate()?.time ?: 0, status,
                         doc.getTimestamp("editedAt") != null, doc.getBoolean("deleted") == true,
                         doc.getString("type") ?: "text", doc.getString("mediaUrl").orEmpty(),
                         doc.getLong("durationMs") ?: 0))
                 }
-            }
+            } }
         }
 }
 
@@ -52,7 +72,9 @@ class SendWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         return try {
             val fields = mutableMapOf<String, Any>("senderId" to me, "type" to message.type,
                 "createdAt" to FieldValue.serverTimestamp(), "status" to "sent", "deleted" to false)
-            fields["text"] = message.body
+            val key = withTimeoutOrNull(10000) { chatKey(applicationContext, store, me, other) }
+                ?: return Result.retry()
+            fields.putAll(Crypto.seal(key, message.body.toByteArray(), "${message.chat}/${message.id}/$me"))
             db.runTransaction { tx ->
                 if (!tx.get(ref).exists()) {
                     tx.set(ref, fields)
@@ -69,5 +91,9 @@ class SendWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                 Result.failure()
             } else Result.retry()
         } catch (_: java.io.IOException) { Result.retry() }
+        catch (_: java.security.GeneralSecurityException) {
+            store.save(message.copy(status = "failed"))
+            Result.failure()
+        }
     }
 }
