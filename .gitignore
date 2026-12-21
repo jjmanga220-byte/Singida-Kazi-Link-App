@@ -13,3 +13,9 @@
 .externalNativeBuild
 .cxx
 local.properties
+
+google-services.json
+.env*
+node_modules/
+.vercel/
+.kotlin/
