@@ -17,6 +17,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 
 class AccountModel : ViewModel() {
+    companion object {
+        fun validRegistration(name: String, password: String) =
+            name.trim().length in 1..80 && password.length >= 8
+    }
     private val auth = FirebaseAuth.getInstance()
     var uid by mutableStateOf(auth.currentUser?.uid)
     var busy by mutableStateOf(false)
@@ -24,7 +28,7 @@ class AccountModel : ViewModel() {
 
     fun submit(email: String, password: String, name: String, register: Boolean) {
         if (!Patterns.EMAIL_ADDRESS.matcher(email).matches() ||
-            register && (password.length < 8 || name.length !in 1..80)) {
+            register && !validRegistration(name, password)) {
             error = "Check your email, name and password (at least 8 characters)."
             return
         }
