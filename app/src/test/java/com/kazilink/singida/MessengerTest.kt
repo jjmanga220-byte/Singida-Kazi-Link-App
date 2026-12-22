@@ -11,6 +11,14 @@ class MessengerTest {
         initialize(ECGenParameterSpec("secp256r1"))
     }.generateKeyPair()
 
+    @Test fun photoDimensions() {
+        assertEquals(1280 to 960, photoSize(4032, 3024))
+        assertEquals(960 to 1280, photoSize(3024, 4032))
+        assertEquals(320 to 240, photoSize(320, 240))
+        assertEquals(1 to 1280, photoSize(1, 8000))
+        assertThrows(IllegalArgumentException::class.java) { photoSize(0, 0) }
+    }
+
     @Test fun stableId() {
         assertEquals("a_b", chatId("b", "a"))
         assertEquals(chatId("1", "Z"), chatId("Z", "1"))

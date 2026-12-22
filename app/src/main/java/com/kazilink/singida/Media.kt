@@ -2,7 +2,13 @@ package com.kazilink.singida
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
+import android.graphics.drawable.BitmapDrawable
+import coil.imageLoader
+import coil.request.CachePolicy
+import coil.request.ErrorResult
+import coil.request.ImageRequest
+import coil.size.Scale
+import java.io.IOException
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -20,23 +26,37 @@ import java.io.File
 import java.net.URL
 import javax.net.ssl.HttpsURLConnection
 
-private fun compress(context: Context, uri: Uri): File {
-    val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    fun decode() = context.contentResolver.openInputStream(uri)?.use {
-        BitmapFactory.decodeStream(it, null, options)
-    }
-    decode()
-    options.inJustDecodeBounds = false
-    while (maxOf(options.outWidth, options.outHeight) / options.inSampleSize > 2560)
-        options.inSampleSize *= 2
-    val original = requireNotNull(decode())
-    val ratio = minOf(1f, 1280f / maxOf(original.width, original.height))
-    val resized = Bitmap.createScaledBitmap(original, (original.width * ratio).toInt().coerceAtLeast(1),
-        (original.height * ratio).toInt().coerceAtLeast(1), true)
-    return File.createTempFile("image", ".jpg", context.filesDir).also { file ->
-        file.outputStream().use { check(resized.compress(Bitmap.CompressFormat.JPEG, 80, it)) }
-        resized.recycle()
-        if (original !== resized) original.recycle()
+internal fun photoSize(width: Int, height: Int): Pair<Int, Int> {
+    require(width > 0 && height > 0)
+    val longest = maxOf(width, height).coerceAtLeast(1280)
+    fun scale(value: Int) = (value * 1280L / longest).toInt().coerceAtLeast(1)
+    return scale(width) to scale(height)
+}
+
+internal suspend fun preparePhoto(context: Context, uri: Uri): File {
+    // Use Coil's sampled, orientation-aware decoder without caching the private source.
+    val request = ImageRequest.Builder(context).data(uri)
+        .size(1280, 1280).scale(Scale.FIT).allowHardware(false)
+        .memoryCachePolicy(CachePolicy.DISABLED).diskCachePolicy(CachePolicy.DISABLED)
+        .build()
+    val result = context.imageLoader.execute(request)
+    if (result is ErrorResult) throw result.throwable
+    val source = requireNotNull((result.drawable as? BitmapDrawable)?.bitmap)
+    val (width, height) = photoSize(source.width, source.height)
+    val image = Bitmap.createScaledBitmap(source, width, height, true)
+    try {
+        val file = File.createTempFile("image", ".jpg", context.filesDir)
+        try {
+            file.outputStream().use {
+                if (!image.compress(Bitmap.CompressFormat.JPEG, 80, it)) throw IOException()
+            }
+            return file
+        } catch (e: Exception) {
+            file.delete()
+            throw e
+        }
+    } finally {
+        if (image !== source) image.recycle()
     }
 }
 
@@ -77,18 +97,37 @@ fun upload(file: File, voice: Boolean): String {
 fun Attachments(inbox: Inbox, other: String) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    var preparing by remember { mutableStateOf(false) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) scope.launch {
+            preparing = true
+            var pending: File? = null
             try {
-                val file = withContext(Dispatchers.IO) { compress(context, uri) }
-                inbox.send(other, "", "image", file.absolutePath)
-            } catch (_: Exception) { inbox.error = "Cannot prepare photo." }
+                withContext(Dispatchers.IO) { pending = preparePhoto(context, uri) }
+                inbox.send(other, "", "image", requireNotNull(pending).absolutePath)
+                pending = null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: SecurityException) {
+                inbox.error = "Photo access expired. Select the photo again."
+            } catch (_: IOException) {
+                inbox.error = "Could not read or save the photo. Check free space and try a downloaded photo."
+            } catch (_: Exception) {
+                inbox.error = "Could not decode this photo. Try a JPEG or PNG."
+            } finally {
+                pending?.delete()
+                preparing = false
+            }
         }
     }
     Row {
-        TextButton(onClick = {
+        TextButton(enabled = !preparing, onClick = {
+            if (BuildConfig.CLOUD_NAME.isBlank() || BuildConfig.UPLOAD_PRESET.isBlank()) {
+                inbox.error = "Photo uploads are disabled. Set the Cloudinary cloud name and unsigned preset, then rebuild."
+                return@TextButton
+            }
             picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-        }) { Text("Photo") }
+        }) { Text(if (preparing) "Preparing…" else "Photo") }
         Record(inbox, other)
     }
 }
