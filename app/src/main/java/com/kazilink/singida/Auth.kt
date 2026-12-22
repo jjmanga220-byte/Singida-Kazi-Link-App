@@ -27,10 +27,38 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.google.firebase.FirebaseNetworkException
+import com.google.firebase.FirebaseTooManyRequestsException
+import com.google.firebase.auth.FirebaseAuthException
+import com.google.firebase.firestore.FirebaseFirestoreException
+import kotlinx.coroutines.CancellationException
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
+
+internal fun loginFailure(code: String?, register: Boolean): String = when (code) {
+    "ERROR_WRONG_PASSWORD", "ERROR_INVALID_CREDENTIAL", "ERROR_INVALID_LOGIN_CREDENTIALS",
+    "ERROR_USER_NOT_FOUND" -> "Email or password not recognized. Try Forgot password? or create an account."
+    "ERROR_USER_DISABLED" -> "This account is disabled. Contact support."
+    "ERROR_EMAIL_ALREADY_IN_USE" -> "This email is already registered. Log in or reset your password."
+    "ERROR_WEAK_PASSWORD" -> "Choose a stronger password."
+    "ERROR_INVALID_EMAIL" -> "Enter a valid email address."
+    "ERROR_OPERATION_NOT_ALLOWED" -> "Email/password sign-in is disabled in Firebase Authentication."
+    "ERROR_TOO_MANY_REQUESTS" -> "Too many attempts. Please wait before trying again."
+    "ERROR_NETWORK_REQUEST_FAILED" -> "Cannot reach Firebase. Check your connection and try again."
+    else -> {
+        val action = if (register) "Registration" else "Login"
+        "$action failed in Firebase Authentication (${code ?: "unknown error"}). Please try again."
+    }
+}
+
+internal fun profileFailure(code: String?): String = when (code) {
+    "PERMISSION_DENIED" -> "Firestore denied profile access. Check the deployed security rules."
+    "UNAVAILABLE", "DEADLINE_EXCEEDED" -> "Firestore is unavailable. Check your connection and retry."
+    "NOT_FOUND", "FAILED_PRECONDITION" -> "Check that the default Firestore database exists and is ready."
+    else -> "Could not sync your profile with Firestore (${code ?: "unknown error"})."
+}
 
 class AccountModel : ViewModel() {
     companion object {
@@ -121,25 +149,73 @@ class AccountModel : ViewModel() {
             try {
                 val result = if (register) auth.createUserWithEmailAndPassword(email, password)
                     else auth.signInWithEmailAndPassword(email, password)
-                val id = requireNotNull(result.await().user).uid
-                val profile = FirebaseFirestore.getInstance().collection("users").document(id)
-                if (register || !profile.get().await().exists()) {
-                    val data = mutableMapOf<String, Any>("name" to name.ifBlank { email.substringBefore('@') },
-                        "email" to email, "photoUrl" to "", "online" to false)
-                    if (register) data["accountType"] = role
-                    profile.set(data).await()
+                val user = requireNotNull(result.await().user)
+                verified = user.isEmailVerified
+                pending = PendingProfile(user.uid, email, if (register) name else email.substringBefore('@'),
+                    if (register) role else null)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val code = when (e) {
+                    is FirebaseAuthException -> e.errorCode
+                    is FirebaseNetworkException -> "ERROR_NETWORK_REQUEST_FAILED"
+                    is FirebaseTooManyRequestsException -> "ERROR_TOO_MANY_REQUESTS"
+                    else -> null
                 }
-                verified = auth.currentUser?.isEmailVerified == true
-                uid = id
-                if (register) verifyEmail(send = true)
-            } catch (_: Exception) {
-                auth.signOut()
-                error = "Could not sign in or save your profile. Check your connection and credentials."
-            } finally { busy = false }
+                error = loginFailure(code, register)
+                busy = false
+                return@launch
+            }
+            syncProfile()
         }
     }
 
+    private data class PendingProfile(val id: String, val email: String, val name: String, val role: String?)
+    private var pending by mutableStateOf<PendingProfile?>(null)
+    val awaitingProfile get() = pending != null
+    val existingLogin get() = pending?.role == null
+
+    fun retryProfile() {
+        if (!busy) viewModelScope.launch { syncProfile() }
+    }
+
+    fun openInbox() {
+        val account = pending ?: return
+        if (auth.uid != account.id) return
+        pending = null
+        error = ""
+        uid = account.id
+        if (account.role != null) verifyEmail(send = true)
+    }
+
+    private suspend fun syncProfile() {
+        val account = pending ?: return
+        busy = true
+        error = ""
+        try {
+            val db = FirebaseFirestore.getInstance()
+            val ref = db.collection("users").document(account.id)
+            // A retry must never overwrite an existing profile or its encryption key.
+            db.runTransaction { transaction ->
+                if (!transaction.get(ref).exists()) {
+                    val data = mutableMapOf<String, Any>("name" to account.name,
+                        "email" to account.email, "photoUrl" to "", "online" to false)
+                    account.role?.let { data["accountType"] = it }
+                    transaction.set(ref, data)
+                }
+                true
+            }.await()
+            openInbox()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            error = profileFailure((e as? FirebaseFirestoreException)?.code?.name)
+        } finally { busy = false }
+    }
+
     fun logout() {
+        pending = null
+        error = ""
         auth.signOut()
         uid = null
         verified = false
@@ -158,6 +234,25 @@ fun Session(model: AccountModel = viewModel()) {
             confirmButton = { TextButton(onClick = model::dismissVerification) { Text("OK") } }
         )
         Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) { Home(id, model::logout) }
+        return
+    }
+    if (model.awaitingProfile) {
+        Column(Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Text("Signed in", style = MaterialTheme.typography.headlineMedium)
+            if (model.busy) {
+                Text("Checking your profile…")
+                LinearProgressIndicator()
+            } else {
+                Text(model.error)
+                Button(onClick = model::retryProfile) { Text("Retry profile sync") }
+                if (model.existingLogin) {
+                    Text("You can open saved chats. New messages may be unavailable until sync works.")
+                    TextButton(onClick = model::openInbox) { Text("Open saved chats") }
+                }
+                TextButton(onClick = model::logout) { Text("Log out") }
+            }
+        }
         return
     }
     var register by rememberSaveable { mutableStateOf(false) }

@@ -34,6 +34,15 @@ class MessengerTest {
         assertThrows(AEADBadTagException::class.java) { open("2") }
     }
 
+    @Test fun distinguishLoginAndProfileErrors() {
+        assertEquals(loginFailure("ERROR_USER_NOT_FOUND", false), loginFailure("ERROR_WRONG_PASSWORD", false))
+        assertTrue(loginFailure("ERROR_INVALID_CREDENTIAL", false).contains("Forgot password"))
+        assertTrue(loginFailure("ERROR_OPERATION_NOT_ALLOWED", false).contains("disabled"))
+        assertTrue(loginFailure("ERROR_NETWORK_REQUEST_FAILED", false).contains("connection"))
+        assertTrue(profileFailure("PERMISSION_DENIED").contains("security rules"))
+        assertFalse(profileFailure("UNAVAILABLE").contains("password"))
+    }
+
     @Test fun registrationValidation() {
         assertFalse(AccountModel.validRegistration(" ", "12345678"))
         assertFalse(AccountModel.validRegistration("John", "1234567"))
