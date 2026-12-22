@@ -1,6 +1,8 @@
 package com.kazilink.singida
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -162,7 +164,8 @@ fun Directory(inbox: Inbox, people: List<UserEntity>, logout: () -> Unit) {
                     when (page) {
                         "Chats" -> Chats(inbox, people)
                         "People" -> People(inbox, people)
-                        else -> {
+                        else -> Column(Modifier.verticalScroll(rememberScrollState())) {
+                            val account: AccountModel = androidx.lifecycle.viewmodel.compose.viewModel()
                             Text("Profile", fontWeight = FontWeight.Bold, fontSize = 28.sp)
                             Spacer(Modifier.height(22.dp))
                             people.find { it.uid == inbox.me }?.let { user ->
@@ -172,6 +175,16 @@ fun Directory(inbox: Inbox, people: List<UserEntity>, logout: () -> Unit) {
                                 Spacer(Modifier.height(18.dp))
                                 Text("Account type")
                                 Roles(user.accountType, inbox::updateRole)
+                            }
+                            Text(if (account.verified) "Email verified" else "Email not verified",
+                                color = if (account.verified) pine else muted)
+                            if (!account.verified) {
+                                TextButton(enabled = !account.checking, onClick = { account.verifyEmail(true) }) {
+                                    Text("Send verification email")
+                                }
+                                OutlinedButton(enabled = !account.checking, onClick = { account.verifyEmail(false) }) {
+                                    Text("Check status")
+                                }
                             }
                             TextButton(onClick = logout) { Text("Log out") }
                         }

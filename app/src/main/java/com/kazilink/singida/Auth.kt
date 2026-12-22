@@ -68,6 +68,42 @@ class AccountModel : ViewModel() {
 
     fun dismissReset() { resetNotice = "" }
 
+    var verified by mutableStateOf(auth.currentUser?.isEmailVerified == true)
+        private set
+    var verificationNotice by mutableStateOf("")
+        private set
+    var checking by mutableStateOf(false)
+        private set
+
+    fun dismissVerification() { verificationNotice = "" }
+
+    fun verifyEmail(send: Boolean) {
+        val user = auth.currentUser ?: return
+        if (checking || verified) return
+        checking = true
+        val session = uid
+        viewModelScope.launch {
+            try {
+                if (!send) user.reload().await()
+                if (uid != session) return@launch
+                verified = user.isEmailVerified
+                if (verified) {
+                    user.getIdToken(true).await()
+                    verificationNotice = "Your email is verified."
+                } else if (send) {
+                    user.sendEmailVerification().await()
+                    if (uid == session) verificationNotice =
+                        "Open the link in your inbox or spam folder, then tap Check status in Profile."
+                } else {
+                    verificationNotice = "Your email is still unverified. Open the latest verification link first."
+                }
+            } catch (_: Exception) {
+                if (uid == session) verificationNotice =
+                    "Could not complete email verification. Try again later from Profile."
+            } finally { checking = false }
+        }
+    }
+
     fun submit(email: String, password: String, name: String, register: Boolean, role: String, confirmation: String) {
         if (register && password != confirmation) {
             error = "Passwords do not match."
@@ -93,7 +129,9 @@ class AccountModel : ViewModel() {
                     if (register) data["accountType"] = role
                     profile.set(data).await()
                 }
+                verified = auth.currentUser?.isEmailVerified == true
                 uid = id
+                if (register) verifyEmail(send = true)
             } catch (_: Exception) {
                 auth.signOut()
                 error = "Could not sign in or save your profile. Check your connection and credentials."
@@ -104,6 +142,8 @@ class AccountModel : ViewModel() {
     fun logout() {
         auth.signOut()
         uid = null
+        verified = false
+        verificationNotice = ""
     }
 }
 
@@ -111,6 +151,12 @@ class AccountModel : ViewModel() {
 fun Session(model: AccountModel = viewModel()) {
     val id = model.uid
     if (id != null) {
+        if (model.verificationNotice.isNotEmpty()) AlertDialog(
+            onDismissRequest = model::dismissVerification,
+            title = { Text("Email verification") },
+            text = { Text(model.verificationNotice) },
+            confirmButton = { TextButton(onClick = model::dismissVerification) { Text("OK") } }
+        )
         Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) { Home(id, model::logout) }
         return
     }

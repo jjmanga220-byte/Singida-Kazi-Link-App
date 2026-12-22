@@ -18,6 +18,10 @@ NOTIFY_URL=https://your-vercel-domain.vercel.app/api/notify
 
 6. Run `./gradlew assembleDebug` or use Android Studio. Allow notifications on Android 13+. Microphone permission is requested when you first hold the record control. Hold again after granting access.
 
+## Account emails
+
+Firebase Authentication sends password resets and verification links with its managed email service. Enable Email/Password and review both templates under Authentication → Templates. Keep mail credentials out of the Android app. Registration requests verification automatically. Existing users can select Profile → Send verification email. Open the link and use Check status. Verification is optional. For a password reset, enter your email on the login screen and tap Forgot password? The response intentionally does not disclose whether an account exists. Test both flows with a mailbox you control before rollout.
+
 ## Push server
 
 Create a Vercel project with **server** as the root directory and the Other framework preset. Use the Node version in package.json. Create a Firebase service account with the necessary Firestore read and FCM send permissions. Store its entire JSON as the sensitive Vercel environment variable **FIREBASE_SERVICE_ACCOUNT**. Deploy the project, set NOTIFY_URL to the production HTTPS endpoint and rebuild. Keep credentials out of git and Android. The app never needs a Cloudinary API secret.
