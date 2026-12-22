@@ -42,6 +42,32 @@ class AccountModel : ViewModel() {
     var busy by mutableStateOf(false)
     var error by mutableStateOf("")
 
+    var resetNotice by mutableStateOf("")
+        private set
+
+    fun resetPassword(email: String) {
+        if (busy) return
+        if (!Patterns.EMAIL_ADDRESS.matcher(email).matches()) {
+            error = "Enter your email address first."
+            return
+        }
+        error = ""
+        busy = true
+        viewModelScope.launch {
+            val notice = "If an account exists for this address, check your inbox and spam folder for a password reset link."
+            try {
+                auth.sendPasswordResetEmail(email).await()
+                resetNotice = notice
+            } catch (_: com.google.firebase.auth.FirebaseAuthInvalidUserException) {
+                resetNotice = notice
+            } catch (_: Exception) {
+                error = "Could not request a reset link. Check your connection and try again later."
+            } finally { busy = false }
+        }
+    }
+
+    fun dismissReset() { resetNotice = "" }
+
     fun submit(email: String, password: String, name: String, register: Boolean, role: String, confirmation: String) {
         if (register && password != confirmation) {
             error = "Passwords do not match."
@@ -141,6 +167,16 @@ fun Session(model: AccountModel = viewModel()) {
                             Text("Account type", style = MaterialTheme.typography.labelLarge)
                             Roles(role) { role = it }
                         }
+                        if (!register) TextButton(
+                            onClick = { model.resetPassword(email.trim()) },
+                            enabled = !model.busy, modifier = Modifier.align(Alignment.End)
+                        ) { Text("Forgot password?") }
+                        if (model.resetNotice.isNotEmpty()) AlertDialog(
+                            onDismissRequest = model::dismissReset,
+                            title = { Text("Password reset") },
+                            text = { Text(model.resetNotice) },
+                            confirmButton = { TextButton(onClick = model::dismissReset) { Text("OK") } }
+                        )
                         if (model.error.isNotEmpty()) Text(model.error, color = scheme.error)
                         val gradient = Brush.horizontalGradient(listOf(Color(0xFF10945E), Color(0xFF006336)))
                         Button(onClick = {
