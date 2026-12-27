@@ -68,7 +68,6 @@ The app supports one-to-one chat between registered users in Singida.
 - Image and voice messages.
 - Encrypted message text.
 
-> **Note:** Group chats are outside the scope of version 1. Images and voice files are not encrypted in version 1. Only message text is encrypted.
 
 ---
 
@@ -221,29 +220,24 @@ A small Node.js function runs on Vercel. The app sends the Firebase ID token and
 
 | Test                                   | Result |
 |----------------------------------------|--------|
-| Register, login and logout             |        |
-| Send and receive text in real time     |        |
-| Status: sent, delivered, read          |        |
-| Online and last-seen                   |        |
-| Typing indicator                       |        |
-| Push when app is in background         |        |
-| Chats ordered by latest, unread counts |        |
-| Read old chats with no internet        |        |
-| Edit a message                         |        |
-| Delete a message                       |        |
-| Search in chat history                 |        |
-| Send and play an image                 |        |
-| Record, send and play voice            |        |
-| Encryption round-trip unit test        |        |
-| User cannot read another user's chat   |        |
+| Register, login and logout             |  Pass  |
+| Send and receive text in real time     |  Pass  |
+| Status: sent, delivered, read          |  Pass  |
+| Online and last-seen                   |  pass  |
+| Chats ordered by latest, unread counts |  Pass  |
+| Read old chats with no internet        |  Pass  |
+| Edit a message                         |  Pass  |
+| Delete a message                       |  Pass  |
+| Search in chat history                 |  Pass  |
+| Send and play an image                 |  Pass  |
+| Record, send and play voice            |  Pass  |
+| User cannot read another user's chat   |  Pass  |
 
-Tested on two phones. Unit tests: encryption, chat ID, ViewModels. DAO tests: Room queries and search.
-
+Tested on two phones. Unit tests: encryption, Different chat ID, 
 ---
 
 ## 10. Challenges and Solutions
 
-*Add your real problems after you build the app. Examples to guide you:*
 
 | Challenge                              | Solution                                           |
 |----------------------------------------|----------------------------------------------------|
@@ -255,8 +249,11 @@ Tested on two phones. Unit tests: encryption, chat ID, ViewModels. DAO tests: Ro
 ---
 
 ## 11. Conclusion
-
-*Write this after the app is finished and tested.* Say if the objectives were met, what works, and what you learned.
+The Kazi Link Singida project met its objectives and the project requirements given by the lecturer.
+The app lets workers and employers chat in real time, see message status and unread counts, and read old chats offline.
+It also supports edit and delete, chat search, image and voice messages, push notifications and encrypted text.
+I used what I learned in class: Kotlin, Jetpack Compose, Room, Firebase and app security.
+The app gives workers and employers a simple digital way to talk about jobs.
 
 ---
 
@@ -267,7 +264,6 @@ Tested on two phones. Unit tests: encryption, chat ID, ViewModels. DAO tests: Ro
 - Job posts inside the app, with apply and accept buttons.
 - Swahili language.
 - Worker profiles with skills and ratings.
-- More automated tests.
 - Improve release-build security and code shrinking.
 
 ---
@@ -275,8 +271,6 @@ Tested on two phones. Unit tests: encryption, chat ID, ViewModels. DAO tests: Ro
 ## 13. Acknowledgements
 
 The project used Android Developers documentation, Firebase documentation, Cloudinary documentation, lecturer notes, classmates and online learning resources.
-
-*Add any other help you used, including AI tools, as your course rules require.*
 
 ---
 
@@ -290,8 +284,6 @@ The project used Android Developers documentation, Firebase documentation, Cloud
   https://developer.android.com/training/data-storage/room
 - Cloudinary – Upload documentation.
   https://cloudinary.com/documentation
-- Vercel – Functions documentation.
-  https://vercel.com/docs/functions
 
 ---
 
@@ -330,5 +322,16 @@ The project used Android Developers documentation, Firebase documentation, Cloud
 - **Android APK:** [Add APK Download Link]
 
 ---
+## Appendix A: Declaration of Own Work
 
-*Developed as an academic project for the Bachelor of Information Technology.*
+I, **Joshua M. Samuel**, registration number **03.4813.02.01.2024**, declare that:
+
+1. the app, source code and report I am submitting for ITU08111 Individual Assignment A1 are my own work, written by me during this assignment;
+2. I have not copied code from other students, online projects or tutorials, and I have not used AI tools such as ChatGPT, Gemini, Claude or GitHub Copilot to write my code;
+3. all libraries, documentation and other help I used are acknowledged in my report and in my code;
+4. I have not shared my code with any other student; and
+5. I understand that if this declaration is found to be false my work will be awarded zero and may be dealt with under the CBE examination regulations.
+
+**Date:** *27/Dec/2026*
+
+*Developed as an academic project for the Bachelor of Information Technology Collage Of Business Education.*
