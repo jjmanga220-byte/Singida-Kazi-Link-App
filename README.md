@@ -214,8 +214,6 @@ A small Node.js function runs on Vercel. The app sends the Firebase ID token and
 
 ## 9. Testing and Results
 
-*Fill this section after testing. Write only what you really tested.*
-
 ### Test Plan
 
 | Test                                   | Result |
@@ -318,8 +316,7 @@ The project used Android Developers documentation, Firebase documentation, Cloud
 ## Project Links
 
 - **Android Source Code:** https://github.com/jjmanga220-byte/Singida-Kazi-Link-App
-- **Push Server Source Code:** `/server` folder in the same repo
-- **Android APK:** [Add APK Download Link]
+- **Android APK:** https://github.com/jjmanga220-byte/Singida-Kazi-Link-App/releases/tag/KaziLinkApp
 
 ---
 ## Appendix A: Declaration of Own Work
@@ -334,4 +331,4 @@ I, **Joshua M. Samuel**, registration number **03.4813.02.01.2024**, declare tha
 
 **Date:** *27/Dec/2026*
 
-*Developed as an academic project for the Bachelor of Information Technology Collage Of Business Education.*
+*Developed as an academic project for the Bachelor of Information Technology **Collage Of Business Education**.*
